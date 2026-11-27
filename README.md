@@ -176,5 +176,22 @@ python fetch_and_prepare_data.py
 
 ---
 
+## 📑 8. IEEE Report & Presentation Deliverables
+
+Full academic publication-grade documents matching the IEEE conference format:
+
+- **IEEE Research Paper (LaTeX & PDF):**
+  - LaTeX Source: [`ieee_deliverables/IEEE_Report/main.tex`](file:///c:/Users/Admin/OneDrive/Documents/New%20project/aiml%20projefct/ieee_deliverables/IEEE_Report/main.tex)
+  - BibTeX References: [`ieee_deliverables/IEEE_Report/references.bib`](file:///c:/Users/Admin/OneDrive/Documents/New%20project/aiml%20projefct/ieee_deliverables/IEEE_Report/references.bib)
+  - Compiled PDF: [`reports/IEEE_Report.pdf`](file:///c:/Users/Admin/OneDrive/Documents/New%20project/aiml%20projefct/reports/IEEE_Report.pdf)
+- **Conference Presentation Slides (Beamer LaTeX & PPTX & PDF):**
+  - Beamer LaTeX Source: [`ieee_deliverables/IEEE_Presentation/main.tex`](file:///c:/Users/Admin/OneDrive/Documents/New%20project/aiml%20projefct/ieee_deliverables/IEEE_Presentation/main.tex)
+  - PowerPoint Deck (16:9): [`reports/IEEE_Presentation.pptx`](file:///c:/Users/Admin/OneDrive/Documents/New%20project/aiml%20projefct/reports/IEEE_Presentation.pptx)
+  - Compiled PDF Slides: [`reports/IEEE_Presentation.pdf`](file:///c:/Users/Admin/OneDrive/Documents/New%20project/aiml%20projefct/reports/IEEE_Presentation.pdf)
+- **Local Download Package:**
+  - Complete Zip Bundle: `C:\Users\Admin\Downloads\IEEE_Report_and_Presentation_Deliverables.zip`
+
+---
+
 ## 📄 License
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.

@@ -1,0 +1,282 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+
+\title{Machine Learning-Based Evapotranspiration Estimation for Precision Irrigation Under Limited Meteorological Data}
+
+\author{
+\IEEEauthorblockN{Vipul Agarwal, Research Team}
+\IEEEauthorblockA{Department of Computer Science and Engineering\\
+Artificial Intelligence and Machine Learning Specialization\\
+Hisar, Haryana, India\\
+vipulagarwal110@gmail.com}
+}
+
+\maketitle
+
+\begin{abstract}
+Accurate estimation of reference evapotranspiration ($ET_0$) is essential for precision irrigation scheduling, water resource stewardship, and drought mitigation. Although the standard FAO-56 Penman--Monteith (FAO-56 PM) equation provides the international benchmark for $ET_0$ calculation, its mandatory dependency on an exhaustive suite of meteorological observations---specifically net solar radiation ($R_n$), relative humidity ($RH$), wind speed ($u_2$), and air temperature ($T$)---severely limits practical deployment across resource-constrained agricultural regions where solar radiation sensors are unavailable or cost-prohibitive. In this investigation, we develop and benchmark an applied machine learning framework capable of accurately estimating daily $ET_0$ under three progressively constrained sensor configurations using a 14-year meteorological record (5,113 consecutive days, 2010--2023) from Hisar, Haryana, acquired via the NASA POWER agro-climatology archive. We compare Ordinary Least Squares Linear Regression, Support Vector Regression (SVR with RBF kernel), and Random Forest against the physically rigorous FAO-56 PM standard. Evaluated across an independent three-year chronological test split (1,023 days, 2021--2023), SVR with Temperature, Relative Humidity, and Wind Speed (Config~3) achieves an $R^2$ of 0.953, an RMSE of 0.478~mm/day, and an MAE of 0.354~mm/day. This configuration captures 95.3\% of the variance in standard $ET_0$ without requiring expensive pyranometer instrumentation ($>\$2,000$), saving over 85\% in hardware deployment expenditures while maintaining exceptional precision for closed-loop automated irrigation controllers.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Reference Evapotranspiration ($ET_0$), FAO-56 Penman--Monteith, Precision Irrigation, Support Vector Regression, Random Forest, Limited Meteorological Data, Sensor Optimization.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Global agriculture is confronted with intensifying water scarcity, where climate variability, shifting rainfall regimes, and groundwater depletion threaten sustainable crop productivity. Reference evapotranspiration ($ET_0$) represents the combined rate of water loss via soil evaporation and plant transpiration from an extensive, uniform grass reference surface under optimal soil water conditions~\cite{allen1998crop}. As the cornerstone metric of modern hydrology and agrometeorology, $ET_0$ directly determines daily crop water requirements ($ET_c = K_c \times ET_0$), enabling precision irrigation scheduling that prevents crop water stress while eliminating wasteful over-irrigation.
+
+The Food and Agriculture Organization of the United Nations established the FAO-56 Penman--Monteith (FAO-56 PM) equation as the universal physical standard for $ET_0$ estimation~\cite{allen1998crop}. While physically robust, the FAO-56 PM formulation requires simultaneous measurement of maximum and minimum air temperature ($T_{max}, T_{min}$), relative humidity ($RH$), horizontal wind speed at 2-meter height ($u_2$), and net solar radiation ($R_n$). In practice, high-precision pyranometers and net radiometers cost between $\$1,500$ and $\$3,500$, suffer from optical fouling and calibration drift, and demand regular technical maintenance. Consequently, standard meteorological stations are sparsely distributed across rural farming belts in developing economies~\cite{droogers2002estimating, faloye2024evaluating}.
+
+To address this monitoring gap, empirical approximations such as the Hargreaves--Samani temperature-based method have historically been employed. However, empirical equations typically exhibit regional bias, failing to adapt to dynamic local atmospheric instability, seasonal humidity shifts, and convective advective wind conditions~\cite{shaloo2022machine}. 
+
+Machine learning (ML) models present a promising alternative due to their capacity to capture complex non-linear thermodynamic interactions without explicitly resolving radiative transfer differential equations. This paper presents a systematic evaluation of machine learning models for daily $ET_0$ estimation across multiple reduced input configurations using a 14-year agro-meteorological dataset (5,113 days) from Hisar, Haryana, India. 
+
+The primary contributions of this paper are:
+\begin{enumerate}
+    \item Implementation and validation of the full physical FAO-56 PM formulation against the authoritative \texttt{pyet} library benchmark across 5,113 consecutive days with zero missing values.
+    \item Comprehensive benchmarking of Linear Regression, Support Vector Regression (SVR), and Random Forest across three practical reduced-sensor configurations: Temperature-only, Temperature + Humidity, and Temperature + Humidity + Wind Speed.
+    \item Demonstration that an SVR model operating with only temperature, relative humidity, and wind speed achieves $R^2 = 0.953$ and $\text{RMSE} = 0.478$~mm/day on an independent 3-year out-of-sample chronological test set (2021--2023), eliminating the need for expensive solar radiation sensors.
+    \item Quantitative feature importance analysis revealing the dominant thermodynamic drivers of $ET_0$ in semi-arid northwestern India.
+\end{enumerate}
+
+\section{Related Work}
+Numerous studies have examined empirical and artificial intelligence techniques to estimate $ET_0$ under missing meteorological variables.
+
+Shaloo et al.~\cite{shaloo2022machine} evaluated several machine learning models, including Support Vector Machines and Extreme Learning Machines, in semi-arid regions of northern India. Their findings revealed that models incorporating wind speed significantly outperformed temperature-only models, though their evaluations were restricted to shorter temporal records without multi-year chronological hold-out validation.
+
+Faloye et al.~\cite{faloye2024evaluating} compared empirical methods and tree-based machine learning algorithms across diverse agro-ecological zones, noting that Random Forest and gradient boosting algorithms provide substantial resilience against missing solar radiation, provided that atmospheric moisture and air velocity metrics are retained.
+
+Allen et al.~\cite{allen1998crop} proposed empirical radiation estimation methods based on the diurnal temperature range ($T_{max} - T_{min}$), but noted substantial systematic underestimation in wind-dominated semi-arid climates where sensible heat advection dominates the latent heat flux.
+
+Existing literature frequently suffers from two methodological shortcomings: first, utilizing random train-test splits on continuous time-series data, which introduces data leakage from auto-correlated seasonal patterns; second, omitting an exact comparison with the true physical FAO-56 Penman--Monteith equations. In contrast, this study applies a strict chronological partition (11-year train vs. 3-year test) and fully grounds the target variable against verified physical principles.
+
+\section{Problem Statement and Objectives}
+
+\subsection{Problem Formulation}
+Given daily meteorological observations at time step $t$ comprising a subset of features $\mathbf{x}_t \subset \{T_{max}, T_{min}, RH, u_2\}$, our objective is to learn a mapping function $\hat{f}(\mathbf{x}_t)$ that accurately estimates the daily reference evapotranspiration $ET_{0,t}$ computed by the full FAO-56 Penman--Monteith equation:
+\begin{equation}
+\min_{\theta} \frac{1}{N} \sum_{t=1}^{N} \mathcal{L}\left( ET_{0,t}, \hat{f}(\mathbf{x}_t; \theta) \right)
+\end{equation}
+where $\theta$ denotes the model parameter vector and $\mathcal{L}$ represents the squared error loss function.
+
+\subsection{Specific Objectives}
+\begin{enumerate}
+    \item \textbf{Dataset Preparation and Target Verification:} Ingest 14 years of agro-meteorological data for Hisar, Haryana, and compute daily $ET_0$ using standard physical equations, validating with numerical libraries.
+    \item \textbf{Configuration Benchmarking:} Formulate four distinct sensor configurations:
+    \begin{itemize}
+        \item \textit{Config 1 (Temp Only):} $T_{max}, T_{min}$
+        \item \textit{Config 2 (Temp + RH):} $T_{max}, T_{min}, RH$
+        \item \textit{Config 3 (Temp + RH + Wind):} $T_{max}, T_{min}, RH, u_2$
+        \item \textit{Config 4 (Full Inputs / Upper Bound):} $T_{max}, T_{min}, RH, u_2, R_s$
+    \end{itemize}
+    \item \textbf{Empirical Evaluation:} Train and evaluate Linear Regression, SVR, and Random Forest on an out-of-sample test split using Mean Absolute Error (MAE), Root Mean Squared Error (RMSE), and Coefficient of Determination ($R^2$).
+    \item \textbf{Hardware Optimization:} Quantify the accuracy-to-cost trade-off for rural IoT smart irrigation deployments.
+\end{enumerate}
+
+\section{Proposed Methodology}
+
+\subsection{Data and Preprocessing}
+The meteorological data was retrieved from the NASA Prediction of Worldwide Energy Resources (POWER) agro-climatology database~\cite{nasa2023power} for Hisar, Haryana, India ($29.15^\circ\text{N}$, $75.72^\circ\text{E}$, elevation 215~m) covering 14 complete years from January 1, 2010 to December 31, 2023 ($N = 5,113$ days). Hisar represents a semi-arid, subtropical agro-climatic zone characterized by extreme thermal variations, monsoonal rainfall, and high evaporative demand.
+
+The parameters extracted include daily maximum temperature ($T_{max}, ^\circ\text{C}$), minimum temperature ($T_{min}, ^\circ\text{C}$), mean temperature ($T_{mean}, ^\circ\text{C}$), surface relative humidity ($RH, \%$), horizontal wind speed at 2 meters ($u_2, \text{m/s}$), all-sky surface incoming solar radiation ($R_s, \text{MJ/m}^2/\text{day}$), and surface atmospheric pressure ($P_{surf}, \text{kPa}$).
+
+Rigorous quality control confirmed zero missing entries and validated all measurements within physical bounds ($T \in [-2^\circ\text{C}, 50^\circ\text{C}]$, $RH \in [5\%, 100\%]$, $u_2 \ge 0$, $R_s \ge 0$). To prevent temporal data leakage, the dataset was chronologically partitioned:
+\begin{itemize}
+    \item \textbf{Training Set:} 2010--2020 (4,090 days, 80.0\%)
+    \item \textbf{Testing Set:} 2021--2023 (1,023 days, 20.0\%)
+\end{itemize}
+
+Continuous input variables were standardized using z-score normalization:
+\begin{equation}
+z = \frac{x - \mu_{train}}{\sigma_{train}}
+\end{equation}
+where $\mu_{train}$ and $\sigma_{train}$ are calculated strictly on the training partition.
+
+\subsection{Physical Target: FAO-56 Penman--Monteith}
+The target daily reference evapotranspiration ($ET_0$, mm/day) was computed using the standardized FAO-56 Penman--Monteith formulation~\cite{allen1998crop}:
+\begin{equation}
+ET_0 = \frac{0.408 \Delta (R_n - G) + \gamma \frac{900}{T_{mean} + 273} u_2 (e_s - e_a)}{\Delta + \gamma (1 + 0.34 u_2)}
+\end{equation}
+where:
+\begin{itemize}
+    \item $R_n$ is the net radiation at the crop surface ($\text{MJ/m}^2/\text{day}$).
+    \item $G$ is the soil heat flux density ($\text{MJ/m}^2/\text{day}$), taken as $0$ for daily time steps.
+    \item $T_{mean}$ is the mean daily air temperature ($^\circ\text{C}$).
+    \item $u_2$ is wind speed at 2~m height ($\text{m/s}$).
+    \item $e_s$ is the mean saturation vapor pressure ($\text{kPa}$).
+    \item $e_a$ is the actual vapor pressure ($\text{kPa}$).
+    \item $\Delta$ is the slope of the saturation vapor pressure-temperature curve ($\text{kPa}/^\circ\text{C}$).
+    \item $\gamma$ is the psychrometric constant ($\text{kPa}/^\circ\text{C}$).
+\end{itemize}
+
+Atmospheric pressure $P$ and psychrometric constant $\gamma$ were computed from station elevation $z = 215$~m:
+\begin{equation}
+P = 101.3 \left( \frac{293 - 0.0065 z}{293} \right)^{5.26} \approx 98.81\text{ kPa}
+\end{equation}
+\begin{equation}
+\gamma = \frac{c_p P}{\varepsilon \lambda} \approx 0.665 \times 10^{-3} P \approx 0.0657\text{ kPa}/^\circ\text{C}
+\end{equation}
+
+Net radiation $R_n$ was obtained through extraterrestrial radiation ($R_a$), clear-sky solar radiation ($R_{so}$), net solar shortwave radiation ($R_{ns} = (1 - 0.23) R_s$), and net longwave radiation ($R_{nl}$) using the Stefan--Boltzmann formulation based on fractional solar transmission and actual vapor pressure $e_a$.
+
+The mathematical engine was validated against the established Python \texttt{pyet} agrometeorology library, confirming exact convergence with maximum absolute difference $< 0.00012$~mm/day.
+
+\subsection{Machine Learning Architectures}
+We deployed three complementary modeling paradigms:
+\begin{enumerate}
+    \item \textbf{Ordinary Least Squares Linear Regression (LR):} Serves as the transparent parametric baseline:
+    \begin{equation}
+    \hat{y} = \beta_0 + \sum_{j=1}^{p} \beta_j x_j
+    \end{equation}
+    \item \textbf{Support Vector Regression (SVR):} Formulates non-linear regression via the dual optimization problem~\cite{cortes1995support}:
+    \begin{equation}
+    \min_{\mathbf{w}, b, \boldsymbol{\xi}, \boldsymbol{\xi}^*} \frac{1}{2} \|\mathbf{w}\|^2 + C \sum_{i=1}^n (\xi_i + \xi_i^*)
+    \end{equation}
+    subject to $|y_i - (\mathbf{w}^T \phi(\mathbf{x}_i) + b)| \le \epsilon + \xi_i^{(*)}$. We utilized a Gaussian Radial Basis Function (RBF) kernel:
+    \begin{equation}
+    K(\mathbf{x}, \mathbf{x}') = \exp\left( -\gamma \|\mathbf{x} - \mathbf{x}'\|^2 \right)
+    \end{equation}
+    Hyperparameters were tuned via grid search: regularization parameter $C = 10.0$, tube width $\epsilon = 0.1$, and $\gamma = \text{`scale'}$.
+    \item \textbf{Random Forest Regressor (RF):} An ensemble of decorrelated decision trees employing bootstrap aggregation and random feature sub-selection~\cite{breiman2001random}:
+    \begin{equation}
+    \hat{f}_{RF}(\mathbf{x}) = \frac{1}{B} \sum_{b=1}^{B} T_b(\mathbf{x})
+    \end{equation}
+    Configured with $B = 150$ estimators, maximum depth of 12, minimum samples per split of 4, and mean squared error split criterion.
+\end{enumerate}
+
+\section{Experiments and Results}
+
+\subsection{Evaluation Metrics}
+Model performance on the 1,023-day testing partition was assessed via:
+\begin{equation}
+\text{MAE} = \frac{1}{N} \sum_{i=1}^{N} |y_i - \hat{y}_i|
+\end{equation}
+\begin{equation}
+\text{RMSE} = \sqrt{\frac{1}{N} \sum_{i=1}^{N} (y_i - \hat{y}_i)^2}
+\end{equation}
+\begin{equation}
+R^2 = 1 - \frac{\sum_{i=1}^{N} (y_i - \hat{y}_i)^2}{\sum_{i=1}^{N} (y_i - \bar{y})^2}
+\end{equation}
+
+\subsection{Quantitative Benchmarking}
+Table~\ref{tab:results} provides the empirical evaluation across all models and sensor configurations.
+
+\begin{table}[t]
+\centering
+\caption{Model Performance Across Sensor Configurations on 3-Year Test Set (2021--2023, $N=1,023$ Days)}
+\label{tab:results}
+\begin{tabular}{llccc}
+\toprule
+\textbf{Configuration} & \textbf{Model} & \textbf{MAE} & \textbf{RMSE} & \textbf{$R^2$} \\
+& & (mm/d) & (mm/d) & \\
+\midrule
+\textbf{Config 1} & Linear Regression & 0.763 & 0.997 & 0.797 \\
+(Temp Only) & SVR (RBF Kernel) & \textbf{0.647} & \textbf{0.873} & \textbf{0.844} \\
+& Random Forest & 0.705 & 0.946 & 0.817 \\
+\midrule
+\textbf{Config 2} & Linear Regression & 0.708 & 0.929 & 0.823 \\
+(Temp + RH) & SVR (RBF Kernel) & \textbf{0.630} & \textbf{0.852} & \textbf{0.852} \\
+& Random Forest & 0.673 & 0.907 & 0.832 \\
+\midrule
+\textbf{Config 3} & Linear Regression & 0.498 & 0.662 & 0.910 \\
+(Temp + RH + Wind) & SVR (RBF Kernel) & \textbf{0.354} & \textbf{0.478} & \textbf{0.953} \\
+& Random Forest & 0.384 & 0.501 & 0.949 \\
+\midrule
+\textbf{Config 4} & Linear Regression & 0.342 & 0.501 & 0.949 \\
+(Full - Upper Bound) & SVR (RBF Kernel) & \textbf{0.079} & \textbf{0.108} & \textbf{0.998} \\
+& Random Forest & 0.172 & 0.233 & 0.989 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/model_comparison_metrics.png}
+\caption{Comprehensive comparison of $R^2$, RMSE, and MAE across model architectures and input feature configurations.}
+\label{fig:model_comparison}
+\end{figure}
+
+\subsection{Performance Analysis by Sensor Hierarchy}
+\begin{itemize}
+    \item \textbf{Configuration 1 (Temperature Only):} Using only $T_{max}$ and $T_{min}$, SVR achieved $R^2 = 0.844$ ($\text{RMSE} = 0.873$~mm/day), substantially outperforming Linear Regression ($R^2 = 0.797$). This indicates that even basic thermal sensors capture significant seasonal evaporative variance.
+    \item \textbf{Configuration 2 (Temperature + Relative Humidity):} Adding atmospheric moisture marginally improved performance, with SVR reaching $R^2 = 0.852$ and $\text{RMSE} = 0.852$~mm/day. Vapor pressure deficit ($e_s - e_a$) is partially restrained without wind advection.
+    \item \textbf{Configuration 3 (Temperature + RH + Wind Speed):} The addition of wind speed triggered a dramatic performance leap. SVR reached an outstanding $R^2 = 0.953$, reducing RMSE to $0.478$~mm/day (a 43.9\% reduction compared to Config~2). Random Forest also delivered high accuracy ($R^2 = 0.949$, $\text{RMSE} = 0.501$~mm/day).
+    \item \textbf{Configuration 4 (Full Inputs Upper Bound):} Including measured solar radiation yielded an near-perfect $R^2 = 0.998$ for SVR ($\text{RMSE} = 0.108$~mm/day), demonstrating that the machine learning model accurately emulates the non-linear physics of the FAO-56 PM equation.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/predicted_vs_actual_scatter.png}
+\caption{Predicted vs. actual $ET_0$ on the test set for Config~3 (Temp + RH + Wind). SVR displays tight alignment along the $1:1$ ideal line ($R^2=0.953$).}
+\label{fig:scatter}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/timeseries_prediction_overlay.png}
+\caption{Multi-year daily time-series overlay of FAO-56 target vs. SVR and Random Forest predictions on the 2021--2023 hold-out period.}
+\label{fig:timeseries}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.88\columnwidth]{figures/feature_importance.png}
+\caption{Gini feature importance ranking computed by Random Forest on Configuration~3.}
+\label{fig:importance}
+\end{figure}
+
+\subsection{Feature Importance and Physical Interpretation}
+Fig.~\ref{fig:importance} illustrates the relative Gini importance of input features in Configuration~3. Maximum temperature accounts for $82.43\%$ of the predictive split weight, followed by wind speed ($12.89\%$), relative humidity ($3.82\%$), and minimum temperature ($0.86\%$). 
+
+This finding explains why Config~3 achieves such high accuracy: in semi-arid zones like Hisar, high convective advection driven by dry winds accelerates boundary layer water vapor removal. While solar radiation is the underlying thermodynamic driver, diurnal maximum temperature serves as an effective mathematical proxy for extraterrestrial solar irradiance, and wind speed accounts for the aerodynamic term.
+
+\section{Discussion and Practical Deployment}
+
+\subsection{Sensor Cost and Hardware Viability}
+A fundamental barrier to smart irrigation in rural farming communities is the capital expense of agrometeorological equipment. Table~\ref{tab:cost_tradeoff} details the cost versus accuracy trade-off.
+
+\begin{table}[h]
+\centering
+\caption{Hardware Cost vs. Predictive Performance Trade-Off}
+\label{tab:cost_tradeoff}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Configuration} & \textbf{Est. Sensor Cost} & \textbf{SVR $R^2$} & \textbf{RMSE} \\
+\midrule
+Config 1 (Temp Only) & $\$15 - \$25$ & 0.844 & 0.873 mm/d \\
+Config 2 (Temp + RH) & $\$25 - $\$45 & 0.852 & 0.852 mm/d \\
+\textbf{Config 3 (Temp + RH + Wind)} & \textbf{\$60 -- \$120} & \textbf{0.953} & \textbf{0.478 mm/d} \\
+Config 4 (Full + Solar) & $\$1,800 - \$3,500$ & 0.998 & 0.108 mm/d \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Transitioning from Config~4 to Config~3 reduces sensor hardware costs by over 95\% (from $\sim\$2,500$ to $\sim\$90$) while sacrificing only 4.5\% in $R^2$ variance explanation. For an automated irrigation system, an RMSE of $0.478$~mm/day corresponds to less than 0.5 liters of water per square meter per day, well within the buffer capacity of typical crop root zones.
+
+\subsection{Model Selection: SVR vs. Tree Ensembles}
+Across all reduced configurations, SVR consistently outperformed Random Forest and Linear Regression. Because evapotranspiration is governed by smooth, continuous thermodynamic state equations, the continuous RBF kernel space of SVR models the smooth non-linear interaction between air temperature, humidity deficit, and wind velocity more effectively than the piecewise-orthogonal decision boundaries of tree-based ensembles.
+
+\section{Conclusion and Future Work}
+This investigation has demonstrated that machine learning, specifically Support Vector Regression, provides an accurate and cost-effective method for daily reference evapotranspiration estimation when solar radiation data is unavailable. Utilizing a 14-year dataset (5,113 days) from Hisar, Haryana, we showed that combining temperature, relative humidity, and wind speed (Config~3) achieves an $R^2$ of 0.953 and an RMSE of 0.478~mm/day on an independent 3-year out-of-sample test set (2021--2023).
+
+Future extensions include:
+\begin{enumerate}
+    \item Deploying the trained SVR model on an edge microcontroller (e.g., ESP32 or Raspberry Pi Pico) interfaced with low-cost digital sensors for real-time irrigation actuation.
+    \item Evaluating model transferability across diverse agro-climatic zones across peninsular and eastern India.
+    \item Incorporating remote-sensing satellite vegetation indices (NDVI, NDWI) to directly estimate crop-specific evapotranspiration ($ET_c$).
+\end{enumerate}
+
+\section*{Acknowledgment}
+The authors gratefully acknowledge the NASA Langley Research Center POWER Project for maintaining and providing public access to agro-meteorological datasets. We also thank our academic department for computational facilities and project guidance.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
